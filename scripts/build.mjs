@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
-// Workers Builds also runs this command before Wrangler's deploy step.
+// cf build/deploy and Workers Builds run this via the wrangler.config.ts build step (WRANGLER_COMMAND=deploy).
 const deploying = process.env.WORKERS_CI === "1" || ["deploy", "versions upload"].includes(process.env.WRANGLER_COMMAND);
 if (deploying) {
   execFileSync("pnpm", ["run", "deps:update"], { stdio: "inherit" });

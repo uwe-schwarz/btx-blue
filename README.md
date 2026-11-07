@@ -1,6 +1,6 @@
 # BTX Blue
 
-Personal BTX portfolio at [btx.blue](https://btx.blue), hosted on Cloudflare.
+Personal BTX portfolio at [btx.blue](https://btx.blue), hosted on Cloudflare and deployed with the `cf` CLI (`cloudflare.config.ts`).
 
 The frontend is prebuilt static files, including the interactive 3D desk and audio. A small Cloudflare Worker handles Markdown/ANSI responses and HTTP headers.
 

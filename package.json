@@ -8,11 +8,11 @@
     "node": ">=22.19.0 <23 || >=24.0.0 <25 || >=26.0.0"
   },
   "scripts": {
-    "dev": "wrangler dev --ip 127.0.0.1",
+    "dev": "cf dev",
     "cf:dev": "pnpm run dev",
     "build": "node scripts/build.mjs",
-    "deploy": "pnpm run deps:update && wrangler deploy",
-    "preview": "wrangler dev --ip 127.0.0.1 --port 4321",
+    "deploy": "pnpm run deps:update && cf deploy",
+    "preview": "cf dev --port 4321",
     "deps:visual": "node ./scripts/deps-visual-check.mjs",
     "deps:visual:preview": "pnpm run preview",
     "deps:visual:install-browser": "playwright install chromium",
@@ -26,12 +26,12 @@
     "@playwright/test": "latest",
     "@types/node": "latest",
     "@types/three": "latest",
+    "cf": "latest",
     "pixelmatch": "latest",
     "pngjs": "latest",
     "rolldown": "latest",
     "three": "latest",
     "typescript": "latest",
-    "vite": "latest",
     "vitest": "latest",
     "wrangler": "latest"
   }
