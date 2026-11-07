@@ -31,16 +31,14 @@ describe("agent-ready artifacts", () => {
     expect(sitemap).not.toContain("<loc>https://btx.blue/000</loc>");
   });
 
-  it("builds robots.txt with sitemap, content signals, and explicit AI bot groups", () => {
+  it("builds robots.txt with sitemap, content signals, and explicit training permission", () => {
     const robots = buildRobotsTxt();
     const sitemapUrl = new URL("/sitemap.xml", SITE_URL).href;
 
     expect(robots).toContain(`Sitemap: ${sitemapUrl}`);
-    expect(robots).toContain("Content-signal: search=yes, ai-train=yes, ai-input=yes");
-    expect(robots).toContain("User-agent: GPTBot");
-    expect(robots).toContain("User-agent: OAI-SearchBot");
-    expect(robots).toContain("User-agent: Claude-Web");
-    expect(robots).toContain("User-agent: Google-Extended");
+    expect(robots).toContain("Content-Signal: search=yes, ai-input=yes, ai-train=yes");
+    expect(robots).toContain("User-agent: *\nAllow: /");
+    expect(robots).toContain("User-agent: __usage_ai-training\nAllow: /");
     expect(robots).toContain("Allow: /");
     expect(robots).not.toContain("Disallow:");
   });
