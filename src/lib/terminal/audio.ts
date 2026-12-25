@@ -114,6 +114,7 @@ export class TerminalAudio {
   onModemIdle?: () => void;
 
   get ready() { return Boolean(this.context && this.master); }
+  get modemReady() { return Boolean(this.modem); }
   get now() { return this.context?.currentTime ?? 0; }
 
   async unlock() {
@@ -357,6 +358,7 @@ export class TerminalAudio {
     this.handset = place;
     if (!this.context || !this.ear || !this.cup || !this.upToCup || !this.lineGate) return;
     const at = this.context.currentTime + delay;
+    for (const node of [this.ear, this.cup, this.upToCup]) node.gain.cancelScheduledValues(at);
     this.ear.gain.setTargetAtTime(place === "ear" ? 0.6 : 0, at, 0.05);
     // Rubber cups seal the capsules: the carrier leaks into the room far quieter than at the ear.
     // Measured target: carrier and data leak out about 8–10 dB below the dial tone heard at the ear.
@@ -532,6 +534,7 @@ export class TerminalAudio {
     const now = this.context.currentTime;
     this.play("power", this.places.monitor, now, { gain: 0.7, rate: 0.94 });
     this.play("crackle", this.places.monitor, now + 0.15, { gain: 0.18, rate: 1.3 });
+    this.whine?.gain.cancelScheduledValues(now);
     this.whine?.gain.setTargetAtTime(0, now, 0.05);
   }
 
@@ -589,6 +592,6 @@ export class TerminalAudio {
     this.carrier(false);
     this.setLine(false);
     this.speaker?.gain.setTargetAtTime(0, this.now, 0.02);
-    this.setHandset(this.handset);
+    this.setHandset("cradle");
   }
 }

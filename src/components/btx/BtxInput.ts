@@ -447,7 +447,7 @@ function initSearch(noiseController: BtxNoiseController, signal: AbortSignal) {
   render();
 }
 
-function initBaudControl(signal: AbortSignal) {
+function initBaudControl(signal: AbortSignal, first: boolean) {
   const grid = document.querySelector<HTMLElement>("[data-btx-grid]");
   const baudForm = document.querySelector<HTMLFormElement>("[data-btx-baud-form]");
   const baudInputs = [...document.querySelectorAll<HTMLInputElement>("[data-btx-baud-option]")];
@@ -457,11 +457,12 @@ function initBaudControl(signal: AbortSignal) {
   }
 
   const revealController = new BtxRevealController(grid);
-  const initialBaud = readBaudPreference();
-
-  baudInputs.forEach((input) => {
-    input.checked = parseBaud(input.value) === initialBaud;
-  });
+  const initialBaud = first ? readBaudPreference() : parseBaud(baudInputs.find((input) => input.checked)?.value ?? null);
+  if (first) {
+    baudInputs.forEach((input) => {
+      input.checked = parseBaud(input.value) === initialBaud;
+    });
+  }
 
   revealController.animate(initialBaud);
   signal.addEventListener("abort", () => revealController.stop(), { once: true });
@@ -487,7 +488,7 @@ function initBaudControl(signal: AbortSignal) {
   }, { signal });
 }
 
-function initBitFlipControl(signal: AbortSignal): BtxNoiseController | null {
+function initBitFlipControl(signal: AbortSignal, first: boolean): BtxNoiseController | null {
   const grid = document.querySelector<HTMLElement>("[data-btx-grid]");
   const enabledInput = document.querySelector<HTMLInputElement>("[data-btx-noise-enabled]");
   const levelInput = document.querySelector<HTMLInputElement>("[data-btx-noise-level]");
@@ -504,16 +505,22 @@ function initBitFlipControl(signal: AbortSignal): BtxNoiseController | null {
 
     levelInput.disabled = !enabled;
     valueNode.textContent = formatNoiseLevel(level);
-    writeBitFlipEnabledPreference(enabled);
-    writeBitFlipNoisePreference(level);
     noiseController.update(enabled, level);
   };
 
-  enabledInput.checked = readBitFlipEnabledPreference();
-  levelInput.value = String(readBitFlipNoisePreference());
+  if (first) {
+    enabledInput.checked = readBitFlipEnabledPreference();
+    levelInput.value = String(readBitFlipNoisePreference());
+  }
 
-  enabledInput.addEventListener("change", syncUi, { signal });
-  levelInput.addEventListener("input", syncUi, { signal });
+  enabledInput.addEventListener("change", () => {
+    writeBitFlipEnabledPreference(enabledInput.checked);
+    syncUi();
+  }, { signal });
+  levelInput.addEventListener("input", () => {
+    writeBitFlipNoisePreference(Number(levelInput.value));
+    syncUi();
+  }, { signal });
 
   syncUi();
   return noiseController;
@@ -522,18 +529,13 @@ function initBitFlipControl(signal: AbortSignal): BtxNoiseController | null {
 let screenEvents: AbortController | undefined;
 
 export function initBtxScreen() {
+  // The settings panel survives page changes, even when browser storage is unavailable.
+  const first = !screenEvents;
   screenEvents?.abort();
   screenEvents = new AbortController();
   const signal = screenEvents.signal;
-  const noiseController = initBitFlipControl(signal);
-  initBaudControl(signal);
+  const noiseController = initBitFlipControl(signal, first);
+  initBaudControl(signal, first);
   initNavInput(signal);
-
-  if (noiseController) {
-    initSearch(noiseController, signal);
-    noiseController.refresh();
-    return;
-  }
-
-  initSearch(new BtxNoiseController(document), signal);
+  initSearch(noiseController ?? new BtxNoiseController(document), signal);
 }

@@ -27,6 +27,7 @@
     "@types/node": "latest",
     "@types/three": "latest",
     "cf": "latest",
+    "n8ao": "latest",
     "pixelmatch": "latest",
     "pngjs": "latest",
     "rolldown": "latest",

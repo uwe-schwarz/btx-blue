@@ -1,5 +1,5 @@
 import { initBtxScreen } from "./components/btx/BtxInput";
 import { initTerminal } from "./components/terminal/TerminalExperience";
 
-initBtxScreen();
-void initTerminal();
+if (document.querySelector("[data-terminal]")) void initTerminal();
+else initBtxScreen();

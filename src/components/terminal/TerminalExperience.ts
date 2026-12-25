@@ -1,4 +1,4 @@
-import { initBtxScreen, readBaudPreference } from "@/components/btx/BtxInput";
+import { initBtxScreen } from "@/components/btx/BtxInput";
 import { initBtxNavigation } from "@/lib/terminal/navigation";
 import { BUSY_STATES, CONNECTION_LABELS, MODEM_PROFILES, UNIT_PRICE_DM, callUnits, formatDm, formatDuration, parseModemSpeed, type ConnectionState } from "@/lib/terminal/connection";
 import { TerminalAudio, type HandsetPlace } from "@/lib/terminal/audio";
@@ -23,7 +23,7 @@ export async function initTerminal() {
   const write = (key: string, value: string) => { try { localStorage.setItem(key, value); } catch { /* Preferences are optional. */ } };
   const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
   let state: ConnectionState = "idle";
-  let speed = parseModemSpeed(String(readBaudPreference()));
+  let speed = parseModemSpeed(null);
   let scene: DeskScene | undefined;
   let portrait = innerWidth / (innerHeight - 118) < 0.85;
   let focus = portrait;
@@ -40,8 +40,9 @@ export async function initTerminal() {
   let dialed = "";
   let line = "";
   let summary: LocalScreenInfo["summary"];
-  const timers = new Set<number>();
+  const timers = new Map<number, (() => void) | undefined>();
   const audio = new TerminalAudio();
+  let audioSleepTimer: number | undefined;
   audio.setEnabled(sound);
   if (import.meta.env.DEV) Object.assign(window, { __audio: audio });
   const acoustic = () => speed === 300 || speed === 1200;
@@ -81,17 +82,32 @@ export async function initTerminal() {
     if (focused) localGrid.querySelector<HTMLElement>("[data-screen-connect]")?.focus({ preventScroll: true });
   }
 
-  function later(milliseconds: number, callback: () => void) {
+  function later(milliseconds: number, callback: () => void, onCancel?: () => void) {
     const timer = window.setTimeout(() => { timers.delete(timer); callback(); }, milliseconds);
-    timers.add(timer);
+    timers.set(timer, onCancel);
   }
   function wait(milliseconds: number, generation: number) {
-    return new Promise<boolean>((resolve) => later(milliseconds, () => resolve(generation === token)));
+    if (generation !== token) return Promise.resolve(false);
+    return new Promise<boolean>((resolve) => later(milliseconds, () => resolve(generation === token), () => resolve(false)));
   }
-  function cancelTimers() { for (const timer of timers) clearTimeout(timer); timers.clear(); }
+  function cancelTimers() {
+    for (const [timer, onCancel] of timers) { clearTimeout(timer); onCancel?.(); }
+    timers.clear();
+  }
+
+  function scheduleAudioSleep() {
+    clearTimeout(audioSleepTimer);
+    // Let the switch and CRT crackle decay before suspending the worklet and room effects.
+    audioSleepTimer = window.setTimeout(() => {
+      audioSleepTimer = undefined;
+      if (state === "off") void audio.suspend();
+    }, 2600);
+  }
 
   function setState(next: ConnectionState) {
     state = next;
+    if (next === "off") scheduleAudioSleep();
+    else { clearTimeout(audioSleepTimer); audioSleepTimer = undefined; }
     document.documentElement.dataset.connection = next;
     root.dataset.connection = next;
     query("connection-status").textContent = next === "dialing" && dialed ? `Wähle ${BTX_NUMBER.slice(0, dialed.length)}${"·".repeat(BTX_NUMBER.length - dialed.length)}` : CONNECTION_LABELS[next];
@@ -121,6 +137,7 @@ export async function initTerminal() {
     const first = !audio.ready;
     try {
       await audio.unlock();
+      if (state === "off") scheduleAudioSleep();
       if (first) { audio.setSpeed(speed); audio.setVolume(Number(query<HTMLInputElement>("desk-volume").value)); if (state !== "off") audio.ambience(true); }
     } catch {
       query("desk-hint").textContent = "Audio ist nicht verfügbar. Die Verbindung funktioniert ohne Ton.";
@@ -196,7 +213,6 @@ export async function initTerminal() {
   function goOnline() {
     connectedAt = Date.now();
     summary = undefined;
-    write("btx-visited", "true");
     setState("online");
   }
 
@@ -220,6 +236,7 @@ export async function initTerminal() {
     audio.stop();
     if (acoustic()) void moveHandset("coupler", true);
     // The screen is usable at once; the line sound follows as soon as audio is unlocked.
+    const needsModem = !audio.modemReady;
     goOnline();
     await unlock();
     if (generation !== token || state !== "online" || speed === "LINE") return;
@@ -227,7 +244,7 @@ export async function initTerminal() {
     if (acoustic()) audio.setHandset("coupler");
     audio.carrier(true);
     // Bytes sent before the modem worklet existed were lost; queue what is still to come.
-    if (transferring) audio.transmit(remainingPage());
+    if (needsModem && transferring) audio.transmit(remainingPage());
   }
 
   async function cancel() {
@@ -237,6 +254,7 @@ export async function initTerminal() {
     setState("idle");
     if (handset !== "cradle") await moveHandset("cradle");
     if (generation === token) audio.hangUp();
+    return generation;
   }
 
   async function hangUp() {
@@ -251,12 +269,13 @@ export async function initTerminal() {
     setState("idle");
     initBtxScreen();
     if (handset !== "cradle") await moveHandset("cradle");
-    if (generation === token || state === "idle") audio.hangUp();
+    if (generation === token) audio.hangUp();
   }
 
   async function reinsert() {
     const generation = ++token;
     await unlock();
+    if (generation !== token) return;
     await moveHandset("coupler");
     if (generation !== token || state !== "paused") return;
     audio.couplerSeated();
@@ -266,7 +285,9 @@ export async function initTerminal() {
   }
 
   async function receiver() {
+    const generation = token;
     await unlock();
+    if (generation !== token) return;
     if (state === "online") {
       token++;
       if (!acoustic()) { await hangUp(); return; }
@@ -280,15 +301,16 @@ export async function initTerminal() {
   }
 
   async function togglePower() {
+    const generation = ++token;
     await unlock();
+    if (generation !== token) return;
     if (state === "off") {
       scene?.setPower(true);
       audio.crtOn();
       setState("idle");
       return;
     }
-    if (state !== "idle") await cancel();
-    token++;
+    if (state !== "idle" && (await cancel()) !== token) return;
     scene?.setPower(false);
     audio.crtOff();
     setState("off");
@@ -395,8 +417,8 @@ export async function initTerminal() {
 
   async function setFlat(value: boolean) {
     const generation = ++sceneGeneration;
+    if (flat !== value) write("btx-flat", String(value));
     flat = value;
-    write("btx-flat", String(value));
     if (value) {
       window.clearTimeout(navHintTimer);
       navHintTimer = undefined;
@@ -521,7 +543,10 @@ export async function initTerminal() {
     else audio.idle();
   });
   document.addEventListener("btx:page", () => scene?.afterglow());
-  document.addEventListener("visibilitychange", () => { void (document.hidden ? audio.suspend() : audio.resume()); });
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) void audio.suspend();
+    else if (state !== "off" || audioSleepTimer !== undefined) void audio.resume();
+  });
   // Only a switch between portrait and landscape changes the view; free navigation survives resizing.
   window.addEventListener("resize", () => {
     fitFlat();

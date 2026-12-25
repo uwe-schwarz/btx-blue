@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { CSS3DObject, CSS3DRenderer } from "three/addons/renderers/CSS3DRenderer.js";
 import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
-import { GTAOPass } from "three/addons/postprocessing/GTAOPass.js";
+import type { N8AOPass } from "n8ao";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { ShaderPass } from "three/addons/postprocessing/ShaderPass.js";
@@ -13,7 +13,7 @@ import type { HandsetPlace } from "@/lib/terminal/audio";
 import { dialRotation, type DialPlan } from "@/lib/terminal/dial";
 import { DecalAtlas, V, place } from "./scene/kit";
 import { createMaterials, type Materials } from "./scene/materials";
-import { ScreenRaster } from "./scene/raster";
+import { CARET_INTERVAL_MS, ScreenRaster } from "./scene/raster";
 import { buildMonitor, RASTER } from "./scene/monitor";
 import { buildKeyboard, type KeyboardKey } from "./scene/keyboard";
 import { buildHandset, buildTelephone, CORD_JACK, CRADLE, HANDSET_CORD, PLUNGER_Y } from "./scene/telephone";
@@ -69,7 +69,9 @@ export class DeskScene {
   private renderer: THREE.WebGLRenderer;
   private css = new CSS3DRenderer();
   private composer: EffectComposer;
-  private ao: GTAOPass;
+  private renderPass: RenderPass;
+  private ao?: N8AOPass;
+  private aoRequested = false;
   private bloom: UnrealBloomPass;
   private grade: ShaderPass;
   private camera = new THREE.PerspectiveCamera(32, 1, 0.1, 120);
@@ -117,6 +119,7 @@ export class DeskScene {
   private dirty = true;
   private shadowsDirty = true;
   private frame = 0;
+  private caretTimer?: number;
   private previousTime = 0;
   private stopped = false;
   private reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -128,7 +131,7 @@ export class DeskScene {
   private renderedPrevious = false;
   private settleFrames = 0;
   private handleVisibility = () => {
-    if (document.hidden) { cancelAnimationFrame(this.frame); this.scheduled = false; }
+    if (document.hidden) { cancelAnimationFrame(this.frame); clearTimeout(this.caretTimer); this.scheduled = false; }
     else if (!this.stopped) { this.previousTime = performance.now(); this.kick(); }
   };
 
@@ -217,11 +220,8 @@ export class DeskScene {
     // Post-processing: ambient occlusion, bloom for phosphor and bulb, film grade.
     const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
     this.composer = new EffectComposer(this.renderer, target);
-    this.composer.addPass(new RenderPass(this.scene, this.camera));
-    this.ao = new GTAOPass(this.scene, this.camera, 512, 512);
-    this.ao.updateGtaoMaterial({ radius: 0.45, thickness: 0.9, samples: 12, distanceExponent: 1.5 });
-    this.ao.blendIntensity = 0.85;
-    this.composer.addPass(this.ao);
+    this.renderPass = new RenderPass(this.scene, this.camera);
+    this.composer.addPass(this.renderPass);
     this.bloom = new UnrealBloomPass(new THREE.Vector2(512, 512), 0.34, 0.5, 0.95);
     this.composer.addPass(this.bloom);
     this.composer.addPass(new OutputPass());
@@ -334,12 +334,18 @@ export class DeskScene {
   private kick() {
     this.dirty = true;
     if (this.stopped || document.hidden || this.scheduled) return;
+    clearTimeout(this.caretTimer);
     this.scheduled = true;
     this.frame = requestAnimationFrame(this.render);
   }
 
   setConnection(state: ConnectionState) {
     this.connection = state;
+    if (this.dialPlan && state !== "dialing") {
+      this.dialPlan = undefined;
+      this.phone.wheel.rotation.y = 0;
+      this.shadowsDirty = true;
+    }
     this.keyboard.onlineLed.emissiveIntensity = state === "online" ? 2.2 : 0;
     this.kick();
   }
@@ -359,6 +365,7 @@ export class DeskScene {
   blink(milliseconds = 180) { this.blinkUntil = performance.now() + milliseconds; this.kick(); }
 
   setLamp(on: boolean) {
+    if (this.lampOn === on) return;
     this.lampOn = on;
     this.lampLight.intensity = on ? 70 : 0;
     this.bulbLight.intensity = on ? 2.2 : 0;
@@ -641,6 +648,12 @@ export class DeskScene {
   private setQuality(level: number) {
     this.quality = level;
     const tier = QUALITY[level];
+    if (!tier.ao && this.ao) {
+      this.composer.removePass(this.ao);
+      this.ao.dispose();
+      this.ao = undefined;
+      this.renderPass.enabled = true;
+    }
     const ratio = Math.min(devicePixelRatio, tier.ratio);
     this.renderer.setPixelRatio(ratio);
     this.composer.setPixelRatio(ratio);
@@ -667,13 +680,40 @@ export class DeskScene {
     if (median > 42 && this.quality > 0) this.setQuality(this.quality - 1);
   }
 
+  // Only wide, high-quality views need the additional download and render targets.
+  private async updateOcclusion(width: number) {
+    const enabled = QUALITY[this.quality].ao && width > 720;
+    if (this.ao) {
+      this.ao.enabled = enabled;
+      this.renderPass.enabled = !enabled;
+      return;
+    }
+    if (!enabled || this.aoRequested) return;
+    this.aoRequested = true;
+    try {
+      const { N8AOPass } = await import("n8ao");
+      if (this.stopped || !QUALITY[this.quality].ao) return;
+      const ao = new N8AOPass(this.scene, this.camera, 512, 512);
+      Object.assign(ao.configuration, { aoRadius: 0.45, aoSamples: 12, intensity: 2, gammaCorrection: false });
+      ao.beautyRenderTarget.samples = 4;
+      // N8AO renders the scene itself. Keep RenderPass for the lower quality tiers.
+      this.composer.insertPass(ao, 1);
+      this.ao = ao;
+      ao.enabled = this.stage.clientWidth > 720;
+      this.renderPass.enabled = !ao.enabled;
+      this.kick();
+    } catch (error) {
+      console.warn("Ambient occlusion unavailable; using the standard render pass", error);
+    }
+  }
+
   private resize() {
     const { width, height } = this.stage.getBoundingClientRect();
     if (!width || !height) return;
     this.renderer.setSize(width, height);
     this.composer.setSize(width, height);
     this.css.setSize(width, height);
-    this.ao.enabled = QUALITY[this.quality].ao && width > 720;
+    void this.updateOcclusion(width);
     this.bloom.resolution.set(width / 2, height / 2);
     const ratio = this.renderer.getPixelRatio();
     (this.grade.uniforms.uResolution.value as THREE.Vector2).set(width * ratio, height * ratio);
@@ -699,8 +739,6 @@ export class DeskScene {
     active = this.monitor.tube.update(now) || active;
     active = this.updateLeds(now) || active;
     if (this.pressed.size) for (const [key, since] of this.pressed) if (now - since > 1500) { this.pressed.delete(key); key.group.position.y = key.rest; active = true; }
-    // Keep ticking while a caret blinks or the page is being received.
-    const waiting = this.raster.hasCaret || this.transferring || this.tween !== undefined || this.handsetPlace === "ear";
     if (active) {
       this.dirty = false;
       this.screenLight.intensity = 3.2 * this.monitor.tube.emission;
@@ -710,7 +748,15 @@ export class DeskScene {
       if (this.renderedPrevious) this.measure(interval);
     }
     this.renderedPrevious = active;
-    if ((active || waiting) && !this.scheduled) { this.scheduled = true; this.frame = requestAnimationFrame(this.render); }
+    if (this.scheduled) return;
+    if (active || this.pressed.size) {
+      this.scheduled = true;
+      this.frame = requestAnimationFrame(this.render);
+    } else if (this.raster.hasCaret) {
+      // The stationary handset follows camera updates. Only the caret needs a timed wake-up.
+      const nextBlink = now - now % CARET_INTERVAL_MS + CARET_INTERVAL_MS;
+      this.caretTimer = window.setTimeout(() => this.kick(), nextBlink - performance.now());
+    }
   };
 
   private pick(event: PointerEvent) {
@@ -748,6 +794,7 @@ export class DeskScene {
   dispose() {
     this.stopped = true;
     cancelAnimationFrame(this.frame);
+    clearTimeout(this.caretTimer);
     this.tween?.resolve();
     this.resizeObserver.disconnect();
     document.removeEventListener("visibilitychange", this.handleVisibility);

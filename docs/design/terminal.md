@@ -16,7 +16,7 @@ Tokens: walnut, olive wall, ivory ABS (`#d9cfb8`), farngrün (`#4a6a45`), Btx bl
 
 - `src/templates/terminal.html`: progressive HTML shell, accessible controls and settings.
 - `TerminalExperience.ts`: the call choreography (lift, dial, answer, couple, hang up), preferences, the terminal's local teletext screens, keyboard and back-channel keystrokes, and the flat fallback.
-- `DeskScene.ts`: renderer, lights, post-processing (GTAO, bloom, film grade), adaptive quality, camera, handset tween, dial animation, LEDs and picking. It renders only while something changes.
+- `DeskScene.ts`: renderer, lights, post-processing (N8AO, bloom, film grade), adaptive quality, camera, handset tween, dial animation, LEDs and picking. It renders only while something changes.
 - `scene/raster.ts`: paints the live 40×24 Btx DOM (reveal progress, hover, focused inputs, block cursor) into a canvas. The HTML screen stays in place over the tube, invisible but fully interactive and accessible.
 - `scene/crt.ts`: the phosphor shader on a curved faceplate. It provides Gaussian beam scanlines that fade out before they alias, limited video bandwidth, halation, afterglow between pages, EHT static and degauss swirl at switch-on, and the vertical-then-horizontal collapse to a fading dot at switch-off. A reflective glass layer sits in front.
 - `scene/monitor.ts`, `keyboard.ts`, `telephone.ts`, `coupler.ts`, `room.ts`, `cord.ts`: procedural models; `kit.ts` holds the geometry helpers and a skyline-packed decal atlas for every printed legend.
@@ -29,7 +29,7 @@ Tokens: walnut, olive wall, ivory ABS (`#d9cfb8`), farngrün (`#4a6a45`), Btx bl
 
 Portrait viewports start in the screen close-up. Reduced motion removes camera and handset interpolation and the character reveal. The HTML-only view is selectable and is used automatically when WebGL fails. All hardware functions have HTML controls or keyboard equivalents.
 
-Quality adapts to the renderer. Software rasterisers (SwiftShader, llvmpipe) start on the low tier, and a median frame time above 42 ms steps down one tier (pixel ratio, MSAA, GTAO, bloom, shadow-map size, acrylic transmission). A dev-only `window.__desk.inspect(position, target)` pins the camera for close-ups.
+Quality adapts to the renderer. Software rasterisers (SwiftShader, llvmpipe) start on the low tier, and a median frame time above 42 ms steps down one tier (pixel ratio, MSAA, N8AO, bloom, shadow-map size, acrylic transmission). A dev-only `window.__desk.inspect(position, target)` pins the camera for close-ups.
 
 ## The call, second by second
 

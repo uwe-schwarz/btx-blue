@@ -7,19 +7,25 @@ export function navigateBtx(url: string) {
 
 /** Keep the physical desk and audio context alive while replacing only page content. */
 export function initBtxNavigation(onPage: () => void) {
-  let activeRequest: AbortController | undefined;
+  let activeRequest: { controller: AbortController; push: boolean } | undefined;
+  document.addEventListener("btx:connection", () => {
+    // History navigation already changed the address and still needs its matching page.
+    const state = document.documentElement.dataset.connection;
+    if (activeRequest?.push && (state === "idle" || state === "off")) activeRequest.controller.abort();
+  });
   const load = async (href: string, push = true) => {
     const url = new URL(href, location.href);
     if (url.origin !== location.origin) { location.assign(url.href); return; }
-    activeRequest?.abort();
+    activeRequest?.controller.abort();
     const request = new AbortController();
-    activeRequest = request;
+    activeRequest = { controller: request, push };
     document.documentElement.dataset.pageLoading = "true";
     try {
-      const response = await fetch(url.href, { signal: request.signal, headers: { Accept: "text/html" } });
+      const response = await fetch(url.href, { mode: "same-origin", signal: request.signal, headers: { Accept: "text/html" } });
       if (!response.ok && response.status !== 404) throw new Error(`Page request failed: ${response.status}`);
-      const page = new DOMParser().parseFromString(await response.text(), "text/html");
+      const html = await response.text();
       if (request.signal.aborted) return;
+      const page = new DOMParser().parseFromString(html, "text/html");
       const next = page.querySelector<HTMLElement>("[data-btx-grid]");
       const current = document.querySelector<HTMLElement>("[data-btx-grid]");
       if (!next || !current) throw new Error("Missing terminal page content");
@@ -50,7 +56,10 @@ export function initBtxNavigation(onPage: () => void) {
       console.warn("Terminal navigation fell back to a document load", error);
       location.assign(url.href);
     } finally {
-      if (activeRequest === request) delete document.documentElement.dataset.pageLoading;
+      if (activeRequest?.controller === request) {
+        activeRequest = undefined;
+        delete document.documentElement.dataset.pageLoading;
+      }
     }
   };
   navigate = (url) => load(url);

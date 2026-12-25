@@ -1,5 +1,6 @@
 const COLUMNS = 40;
 const ROWS = 24;
+export const CARET_INTERVAL_MS = 330;
 /** Layout of `.btx-screen` in 3D mode (see terminal.css): 800×600 with 40/32 px padding and a 720×528 grid. */
 export const SCREEN_CSS = { width: 800, height: 600, padX: 40, padY: 32, gridWidth: 720, gridHeight: 528 } as const;
 
@@ -169,7 +170,7 @@ export class ScreenRaster {
     const grid = this.activeGrid();
     if (!grid) return false;
     const reveal = this.revealLimit(grid);
-    const caretOn = Math.floor(time / 330) % 2 === 0;
+    const caretOn = Math.floor(time / CARET_INTERVAL_MS) % 2 === 0;
     const caretChanged = this.carets.length > 0 && caretOn !== this.caretOn;
     if (!this.dirty && reveal === this.reveal && !caretChanged) return false;
     if (this.dirty) { this.buildModel(grid); if (!this.metrics) this.measure(); }
